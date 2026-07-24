@@ -4,14 +4,34 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rankFD"
-version = "0.1.0"
 description = "Rank-based tests for independent one-way factorial designs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
   {name = "Okumura Lab"}
 ]
+keywords = [
+  "anova",
+  "nonparametric statistics",
+  "rank tests",
+  "statistics",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+dynamic = ["version"]
 dependencies = [
   "numpy>=1.23",
   "scipy>=1.9",
@@ -24,3 +44,6 @@ Issues = "https://github.com/okumuralab/rankFD/issues"
 
 [tool.setuptools.packages.find]
 include = ["rankfd*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "rankfd.__version__"}

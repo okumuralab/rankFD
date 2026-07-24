@@ -7,7 +7,13 @@ ANOVA-type global tests.
 
 ## Installation
 
-Install the latest version directly from GitHub:
+Install the latest release from PyPI:
+
+```sh
+python3 -m pip install rankFD
+```
+
+To install the current development version directly from GitHub:
 
 ```sh
 python3 -m pip install "git+https://github.com/okumuralab/rankFD.git"

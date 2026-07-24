@@ -53,7 +53,7 @@ def _r_result(
     alpha: float,
     ci_method: str,
 ) -> dict[str, np.ndarray]:
-    with tempfile.TemporaryDirectory(dir=ROOT / "tmp") as directory:
+    with tempfile.TemporaryDirectory() as directory:
         input_path = Path(directory) / "groups.csv"
         with input_path.open("w", newline="") as stream:
             writer = csv.writer(stream)
