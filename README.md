@@ -5,6 +5,8 @@ one-way calculation in R package `rankFD` 0.1.1. It estimates weighted or
 unweighted nonparametric relative effects and provides the Wald-type and
 ANOVA-type global tests.
 
+🔗 [日本語の解説](https://okumuralab.org/~okumura/python/rankFD.html)
+
 ## Installation
 
 Install the latest release from PyPI:
