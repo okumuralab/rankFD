@@ -129,6 +129,35 @@ class RankFDInterfaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nan"):
             rankFD(*groups, nan_policy="raise")
 
+    def test_degenerate_covariance(self) -> None:
+        # Constant, completely separated groups: the covariance is exactly
+        # zero.  Rounding noise in the variance must not turn this into a
+        # huge statistic with a tiny p-value (regression test).
+        for groups in (
+            ([0] * 7, [100] * 3, [200] * 3),
+            ([0] * 11, [100] * 6, [200] * 9),
+            ([1, 1, 1], [2, 2, 2]),
+            ([3, 3, 3], [3, 3, 3]),
+        ):
+            for effect in ("unweighted", "weighted"):
+                for hypothesis in ("H0F", "H0p"):
+                    with self.subTest(
+                        groups=groups, effect=effect, hypothesis=hypothesis
+                    ):
+                        result = rankFD(
+                            *groups, effect=effect, hypothesis=hypothesis
+                        )
+                        self.assertEqual(result.wald.statistic, 0.0)
+                        self.assertEqual(result.wald.df, 0.0)
+                        self.assertTrue(math.isnan(result.wald.pvalue))
+                        self.assertFalse(math.isfinite(result.anova.statistic))
+                        self.assertTrue(math.isnan(result.anova.pvalue))
+
+        # Completely separated groups without ties: H0p has zero covariance.
+        separated = rankFD([1, 2, 3, 4, 5], [6, 7, 8, 9, 10], hypothesis="H0p")
+        self.assertEqual(separated.wald.df, 0.0)
+        self.assertTrue(math.isnan(separated.wald.pvalue))
+
     def test_validation(self) -> None:
         with self.assertRaisesRegex(ValueError, "at least two"):
             rankFD([1, 2, 3])

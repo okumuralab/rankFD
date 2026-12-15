@@ -80,6 +80,13 @@ The API intentionally follows SciPy's independent-sample style:
 `rankFD(*groups)`. Inputs are one-dimensional numeric arrays. NaNs can be
 handled with `nan_policy="propagate"`, `"omit"`, or `"raise"`.
 
+When the estimated covariance matrix is zero (for example, when the groups
+are completely separated, or when all observations are equal), the Wald-type
+statistic is 0 with 0 degrees of freedom. In that case the Wald p-value is
+`nan`, whereas R `rankFD` reports 1. The ANOVA-type statistic is then `inf` or
+`nan` with a `nan` p-value, as in R. Such data carry no usable variance
+information, so neither test should be interpreted.
+
 This port implements the one-factor calculation. It does not parse R formulas,
 construct crossed multi-factor designs, perform multiple contrast procedures,
 or create plots.

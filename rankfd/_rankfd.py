@@ -108,12 +108,15 @@ def _average_ranks(values: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 def _sample_variance(values: NDArray[np.float64]) -> float:
-    return float(np.var(values, ddof=1))
+    # Shift by the first element so that constant input gives exactly 0.
+    return float(np.var(values - values[0], ddof=1))
 
 
 def _sample_covariance(
     left: NDArray[np.float64], right: NDArray[np.float64]
 ) -> float:
+    left = left - left[0]
+    right = right - right[0]
     left_centered = left - np.mean(left)
     right_centered = right - np.mean(right)
     return float(np.dot(left_centered, right_centered) / (left.size - 1))
@@ -568,6 +571,12 @@ def rankFD(
     This is the one-factor, independent-groups interface to the calculations
     in R package rankFD 0.1.1. It does not parse R formulas or construct
     multi-factor contrast matrices.
+
+    When the estimated covariance matrix is zero (e.g. completely separated
+    groups, or all observations equal), the Wald-type statistic is 0 with 0
+    degrees of freedom and its p-value is ``nan``; R rankFD reports 1 instead.
+    The ANOVA-type statistic is then ``inf`` or ``nan`` with a ``nan`` p-value,
+    as in R.
     """
 
     effect, hypothesis, ci_method, nan_policy = _validate_options(
