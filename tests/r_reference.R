@@ -1,6 +1,9 @@
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 5) {
-  stop("usage: r_reference.R INPUT EFFECT HYPOTHESIS ALPHA CI_METHOD")
+if (identical(args, "--check")) {
+  quit(status = if (requireNamespace("rankFD", quietly=TRUE)) 0 else 1)
+}
+if (!length(args) %in% c(5, 6)) {
+  stop("usage: r_reference.R INPUT EFFECT HYPOTHESIS ALPHA CI_METHOD [SCI_METHOD]")
 }
 
 input_path <- args[[1]]
@@ -71,3 +74,24 @@ emit("sample_sizes", sizes)
 emit("wald", wald)
 emit("anova", anova)
 emit("kruskal", kruskal)
+
+if (length(args) == 6) {
+  set.seed(20261224)
+  fit <- rankFD(
+    value ~ group, data = data.frame(value = values, group = factor_ids),
+    hypothesis = hypothesis, effect = effect, alpha = alpha,
+    contrast = list("group", "Tukey"), sci.method = args[[6]],
+    info = FALSE, rounds = 14
+  )
+  m <- fit$MCTP
+  r <- m$Local.Results
+  emit("contrasts", t(m$Contrast.Matrix))
+  emit("effects", r$Effect)
+  emit("se", r$Std.Error)
+  emit("T", r$T)
+  emit("df", m$DF)
+  emit("critical", m$Quantile)
+  emit("pvalues", r$p.value)
+  if (hypothesis == "H0p") emit("intervals", t(cbind(r$Lower, r$Upper)))
+  emit("global", unlist(m$Global.Result))
+}

@@ -2,8 +2,9 @@
 
 This repository contains a pure Python implementation of the independent
 one-way calculation in R package `rankFD` 0.1.1. It estimates weighted or
-unweighted nonparametric relative effects and provides the Wald-type and
-ANOVA-type global tests.
+unweighted nonparametric relative effects and provides Wald-type and
+ANOVA-type global tests, Tukey-type multiple comparisons and simultaneous
+confidence intervals.
 
 🔗 [日本語の解説](https://okumuralab.org/~okumura/python/rankFD.html)
 
@@ -74,6 +75,65 @@ the small-sample global procedure recommended by the rankFD methodology.
 The full results are in `.anova` and `.wald`. The returned object can also be
 unpacked as `statistic, pvalue = rankFD(...)`.
 
+## Tukey-type multiple comparisons
+
+Use `contrast="Tukey"` for two-sided tests of all pairwise contrasts.
+The default is `contrast=None`, so ordinary calls do not compute them.
+
+```python
+from rankfd import rankFD
+
+x = [1, 2, 3, 4]
+y = [2, 4, 5, 6]
+z = [5, 7, 8, 9]
+result = rankFD(x, y, z, hypothesis="H0p", contrast="Tukey")
+m = result.mctp
+labels = ["X", "Y", "Z"]
+for (i, j), delta, (lo, hi), p in zip(
+    m.pairs, m.effects, m.confidence_interval, m.pvalues
+):
+    print(f"{labels[j]} - {labels[i]}: {delta:.4f} [{lo:.4f}, {hi:.4f}] p={p:.4f}")
+```
+
+```text
+Y - X: 0.2396 [-0.1868, 0.5900] p=0.2470
+Z - X: 0.5729 [0.3657, 0.7260] p=0.0013
+Z - Y: 0.3333 [-0.0311, 0.6195] p=0.0667
+```
+
+For each zero-based pair `(i, j)`, the estimate is the relative effect of
+group `j` minus that of group `i`, using **all** groups as the reference.
+It is not the probability that group `j` beats group `i` in isolation.
+The p-values are already adjusted for all pairs. The intervals have joint
+nominal coverage `1 - alpha` (default 95%). Unlike these intervals,
+`result.confidence_interval` gives pointwise intervals for individual groups.
+This small example illustrates the calculation, not its accuracy: the
+approximation can be liberal with very small samples.
+
+- `m.contrast_matrix`, `m.standard_errors`, and `m.statistics` give the
+  contrasts, untransformed standard errors and signed test statistics.
+- `m.df` and `m.critical_value` describe the common multivariate t reference.
+  `m.global_statistic` and `m.global_pvalue` refer to the maximum absolute
+  statistic test, not the ANOVA test. No preliminary global test is required.
+- `sci_method="fisher"` (default) uses the Fisher transformation for tests
+  and intervals. `sci_method="multi.t"` uses untransformed differences.
+  The separate `ci_method` option only affects pointwise intervals.
+- As in R rankFD 0.1.1, `hypothesis="H0F"` gives tests but no simultaneous
+  intervals (`m.confidence_interval is None`). For just two groups the R
+  Fisher procedure uses the original standard error on the transformed
+  scale for both the test and the interval; this port reproduces that
+  single-contrast behavior.
+- If any contrast has zero estimated variance, the joint test is undefined.
+  The estimates and standard errors remain available but the test statistics,
+  p-values, critical value, df and any simultaneous limits are NaN.
+
+The reference distribution is singular for three or more groups. Python
+integrates in its lower-dimensional support: a univariate t tail in one
+dimension, angular quadrature in two, and fixed-seed Sobol integration of
+conditional radial tails in higher dimensions. R uses randomized numerical
+integration, so adjusted p-values, critical values and limits can differ
+slightly. Neither implementation gives an exact small-sample test.
+
 ## Scope
 
 The API intentionally follows SciPy's independent-sample style:
@@ -88,7 +148,7 @@ statistic is 0 with 0 degrees of freedom. In that case the Wald p-value is
 information, so neither test should be interpreted.
 
 This port implements the one-factor calculation. It does not parse R formulas,
-construct crossed multi-factor designs, perform multiple contrast procedures,
+construct crossed multi-factor designs, support contrasts other than Tukey,
 or create plots.
 
 ## Tests
@@ -103,6 +163,10 @@ The cross-language suite invokes the installed R `rankFD` package as an oracle
 and is skipped automatically when R or the R package is unavailable.
 
 ## References
+
+Frank Konietschke, Ludwig A. Hothorn, and Edgar Brunner (2012).
+“Rank-based multiple test procedures and simultaneous confidence intervals.”
+[https://doi.org/10.1214/12-EJS691](https://doi.org/10.1214/12-EJS691)
 
 Edgar Brunner, Frank Konietschke, Markus Pauly, and Madan L. Puri (2016).
 “Rank-Based Procedures in Factorial Designs: Hypotheses About Non-Parametric

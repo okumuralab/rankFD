@@ -7,14 +7,16 @@ from ._rankfd import (
     WaldResult,
     rankFD,
 )
+from ._tukey import MCTPResult
 
 __all__ = [
     "AnovaResult",
     "KruskalResult",
+    "MCTPResult",
     "RankFDResult",
     "WaldResult",
     "rankFD",
 ]
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 

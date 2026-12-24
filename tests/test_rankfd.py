@@ -23,11 +23,7 @@ def _r_available() -> bool:
     if shutil.which("Rscript") is None:
         return False
     check = subprocess.run(
-        [
-            "Rscript",
-            "-e",
-            'quit(status = if (requireNamespace("rankFD", quietly=TRUE)) 0 else 1)',
-        ],
+        ["Rscript", str(R_REFERENCE), "--check"],
         capture_output=True,
         text=True,
         check=False,
@@ -52,6 +48,7 @@ def _r_result(
     hypothesis: str,
     alpha: float,
     ci_method: str,
+    sci_method: str | None = None,
 ) -> dict[str, np.ndarray]:
     with tempfile.TemporaryDirectory() as directory:
         input_path = Path(directory) / "groups.csv"
@@ -70,6 +67,7 @@ def _r_result(
                 hypothesis,
                 str(alpha),
                 ci_method,
+                *([sci_method] if sci_method else []),
             ],
             capture_output=True,
             text=True,
@@ -220,6 +218,37 @@ class RankFDRReferenceTests(unittest.TestCase):
             [-1, 5, 5, 6, 11, 12, 13],
         ],
     }
+
+    def test_tukey_against_public_r_interface(self) -> None:
+        for name, groups in self.CASES.items():
+            for effect in ("weighted", "unweighted"):
+                for hypothesis in ("H0p", "H0F"):
+                    method = "fisher" if effect == "unweighted" else "multi.t"
+                    alpha = 0.05 if method == "fisher" else 0.1
+                    with self.subTest(case=name, effect=effect, hypothesis=hypothesis):
+                        opts = dict(effect=effect, hypothesis=hypothesis,
+                                    sci_method=method, alpha=alpha)
+                        m = rankFD(*groups, contrast="Tukey", **opts).mctp
+                        r = _r_result(groups, ci_method="logit", **opts)
+                        assert_allclose(m.contrast_matrix.ravel(), r["contrasts"])
+                        self.assertEqual(m.df, r["df"][0])
+                        for actual, expected in [
+                            (m.effects, r["effects"]),
+                            (m.standard_errors, r["se"]),
+                            (m.statistics, r["T"]),
+                            (m.global_statistic, r["global"][0]),
+                        ]:
+                            assert_allclose(actual, expected, rtol=1e-11, atol=1e-12)
+                        # R uses randomized mvtnorm integration. Stricter
+                        # deterministic references are in test_tukey.py.
+                        assert_allclose(m.pvalues, r["pvalues"], atol=0.002)
+                        assert_allclose(m.global_pvalue, r["global"][1], atol=0.002)
+                        assert_allclose(m.critical_value, r["critical"], atol=0.015)
+                        if hypothesis == "H0p":
+                            assert_allclose(m.confidence_interval.ravel(),
+                                            r["intervals"], atol=0.004)
+                        else:
+                            self.assertIsNone(m.confidence_interval)
 
     def test_matches_r_across_designs_and_options(self) -> None:
         for case_name, groups in self.CASES.items():

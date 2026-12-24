@@ -15,6 +15,8 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import expit, logit
 from scipy.stats import chi2, f, norm, rankdata
 
+from ._tukey import MCTPResult, SCIMethod, tukey
+
 
 Effect = Literal["unweighted", "weighted"]
 Hypothesis = Literal["H0F", "H0p"]
@@ -66,6 +68,7 @@ class RankFDResult:
     effect: Effect
     hypothesis: Hypothesis
     kruskal: KruskalResult | None = None
+    mctp: MCTPResult | None = None
 
     @property
     def statistic(self) -> float:
@@ -101,6 +104,7 @@ class _EffectEstimates:
     sample_sizes: NDArray[np.int64]
     df_anova_h0p: float
     rank_variance: float
+    placements: dict[tuple[int, int], NDArray[np.float64]]
 
 
 def _average_ranks(values: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -322,6 +326,7 @@ def _effects(
         sample_sizes=n,
         df_anova_h0p=df_anova_h0p,
         rank_variance=pooled_rank_variance,
+        placements=first_placements,
     )
 
 
@@ -509,22 +514,30 @@ def _nan_result(
     groups: tuple[NDArray[np.float64], ...],
     effect: Effect,
     hypothesis: Hypothesis,
+    contrast: str | None,
+    alpha: float,
+    sci_method: SCIMethod,
 ) -> RankFDResult:
     a = len(groups)
     nan = float("nan")
+    effects = np.full(a, nan)
+    covariance = np.full((a, a), nan)
+    sizes = np.asarray([group.size for group in groups], dtype=int)
     return RankFDResult(
         wald=WaldResult(nan, nan, nan),
         anova=AnovaResult(nan, nan, nan, nan),
-        relative_effects=np.full(a, nan),
+        relative_effects=effects,
         standard_errors=np.full(a, nan),
         confidence_interval=np.full((a, 2), nan),
-        covariance=np.full((a, a), nan),
-        sample_sizes=np.asarray([group.size for group in groups], dtype=int),
+        covariance=covariance,
+        sample_sizes=sizes,
         effect=effect,
         hypothesis=hypothesis,
         kruskal=KruskalResult(nan, float(a - 1), nan)
         if hypothesis == "H0F"
         else None,
+        mctp=tukey(effects, covariance, sizes, hypothesis, None, alpha, sci_method)
+        if contrast is not None else None,
     )
 
 
@@ -535,6 +548,8 @@ def rankFD(
     hypothesis: Hypothesis = "H0F",
     ci_method: ConfidenceIntervalMethod = "logit",
     nan_policy: NanPolicy = "propagate",
+    contrast: Literal["Tukey", "tukey"] | None = None,
+    sci_method: SCIMethod = "fisher",
 ) -> RankFDResult:
     """Perform rank-based inference for an independent one-way design.
 
@@ -545,7 +560,7 @@ def rankFD(
         have different sizes, so both ``rankFD(x, y, z)`` and
         ``rankFD(*groups)`` are supported.
     alpha : float, default: 0.05
-        Significance level used for the pointwise confidence intervals.
+        Significance level used for pointwise and simultaneous intervals.
     effect : {'unweighted', 'weighted'}, default: 'unweighted'
         Estimate sample-size-invariant relative effects with pseudo-ranks
         (``'unweighted'``), or sample-size-weighted effects with ordinary
@@ -557,6 +572,12 @@ def rankFD(
         Pointwise confidence interval transformation.
     nan_policy : {'propagate', 'omit', 'raise'}, default: 'propagate'
         How to handle NaNs, following the SciPy convention.
+    contrast : {'Tukey', 'tukey', None}, default: None
+        Request all pairwise contrasts of the relative effects. No
+        multiple comparisons are computed by default.
+    sci_method : {'fisher', 'multi.t'}, default: 'fisher'
+        Use the Fisher transformation or the untransformed multivariate
+        t approximation for Tukey tests and simultaneous intervals.
 
     Returns
     -------
@@ -565,6 +586,8 @@ def rankFD(
         ANOVA-type test.  ``wald``, ``anova``, relative effects, standard
         errors, confidence intervals, covariance, sample sizes, and (for
         ``H0F``) the rankFD Kruskal-Wallis result are also available.
+        With ``contrast="Tukey"``, ``mctp`` contains the adjusted tests and,
+        for ``H0p``, simultaneous confidence intervals for differences.
 
     Notes
     -----
@@ -582,24 +605,28 @@ def rankFD(
     effect, hypothesis, ci_method, nan_policy = _validate_options(
         alpha, effect, hypothesis, ci_method, nan_policy
     )
+    if contrast not in (None, "Tukey", "tukey"):
+        raise ValueError("contrast must be 'Tukey' or None")
+    if sci_method not in ("fisher", "multi.t"):
+        raise ValueError("sci_method must be 'fisher' or 'multi.t'")
     prepared, any_nan = _prepare_groups(groups, nan_policy)
     if any_nan and nan_policy == "propagate":
-        return _nan_result(prepared, effect, hypothesis)
+        return _nan_result(prepared, effect, hypothesis, contrast, alpha, sci_method)
 
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         estimates = _effects(prepared, effect)
         a = len(prepared)
-        contrast = np.eye(a) - np.full((a, a), 1 / a)
+        global_contrast = np.eye(a) - np.full((a, a), 1 / a)
 
         if hypothesis == "H0F":
             wald = _wald(
                 estimates.relative_effects,
-                contrast,
+                global_contrast,
                 estimates.covariance_h0f,
             )
             anova = _anova_h0f(
                 estimates.relative_effects,
-                contrast,
+                global_contrast,
                 estimates.covariance_h0f,
                 estimates.sample_sizes,
             )
@@ -617,12 +644,12 @@ def rankFD(
             )
             wald = _wald(
                 estimates.relative_effects,
-                contrast,
+                global_contrast,
                 covariance_of_estimates,
             )
             anova = _anova_h0p(
                 estimates.relative_effects,
-                contrast,
+                global_contrast,
                 estimates.covariance_h0p,
                 estimates.n_total,
                 estimates.df_anova_h0p,
@@ -640,6 +667,17 @@ def rankFD(
             alpha,
             ci_method,
         )
+        mctp = None
+        if contrast is not None:
+            mctp = tukey(
+                estimates.relative_effects,
+                reported_covariance / estimates.n_total,
+                estimates.sample_sizes,
+                hypothesis,
+                estimates.placements if hypothesis == "H0p" else None,
+                alpha,
+                sci_method,
+            )
 
     return RankFDResult(
         wald=wald,
@@ -652,4 +690,5 @@ def rankFD(
         effect=effect,
         hypothesis=hypothesis,
         kruskal=kruskal,
+        mctp=mctp,
     )
