@@ -1,6 +1,7 @@
 """Tukey regression tests that do not require R at runtime."""
 
 import unittest
+from itertools import permutations, product
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
@@ -112,6 +113,46 @@ class TukeyTests(unittest.TestCase):
             self.assertTrue(np.isnan(m.global_pvalue))
             self.assertTrue(np.isnan(m.confidence_interval).all())
             self.assertEqual(m.confidence_interval.shape, (3, 2))
+
+    def test_zero_contrast_variance_with_nonzero_marginal_variances(self):
+        # In the first two examples Z is always below both X and Y or
+        # above both. In the third it ties one of them. In all three
+        # examples the effects vary together and their difference is fixed.
+        examples = [
+            (range(10, 17), range(3, 10), [1, 2, 17, 18, 19, 20, 21]),
+            (range(1, 50), range(50, 57), [0, 57, 58]),
+            ([1, 1, 1], [2, 2], [1, 2, 1, 2, 2]),
+        ]
+        for groups, order, effect, method in product(
+            examples, permutations(range(3)), ("unweighted", "weighted"), ("fisher", "multi.t")
+        ):
+            data = [groups[h] for h in order]
+            with self.subTest(sizes=list(map(len, data)), order=order,
+                              effect=effect, method=method):
+                fit = rankFD(*data, effect=effect, hypothesis="H0p",
+                             contrast="Tukey", sci_method=method)
+                m = fit.mctp
+                self.assertTrue((fit.standard_errors > 0).all())
+                self.assertTrue(np.isfinite(m.effects).all())
+                xy = (m.pairs != order.index(2)).all(axis=1)
+                self.assertEqual(m.standard_errors[xy].item(), 0)
+                self.assertTrue((m.standard_errors[~xy] > 0).all())
+                for value in (m.statistics, m.pvalues, m.confidence_interval,
+                              m.global_statistic, m.global_pvalue, m.df, m.critical_value):
+                    self.assertTrue(np.isnan(value).all())
+
+    def test_small_positive_contrast_variance(self):
+        # Just one inversion between two otherwise separated samples.
+        # Each of X and Y contributes (2/3)**2 / n**4 to Var(Y - X).
+        # Z contributes nothing to the difference but dominates both
+        # marginal variances. A fixed cutoff or subtraction loses the SE.
+        n = 30000
+        x, y = np.zeros(n), np.full(n, 3.)
+        x[-1], y[-1] = 2., 1.
+        m = rankFD(x, y, [-1, 4], hypothesis="H0p", contrast="Tukey").mctp
+        assert_allclose(m.standard_errors[0], 2*np.sqrt(2)/(3*n**2), rtol=1e-10)
+        self.assertTrue(np.isfinite(m.global_pvalue))
+        self.assertTrue(np.isfinite(m.confidence_interval).all())
 
     def test_validation(self):
         with self.assertRaisesRegex(ValueError, "contrast"):

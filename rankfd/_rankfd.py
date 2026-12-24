@@ -600,6 +600,11 @@ def rankFD(
     degrees of freedom and its p-value is ``nan``; R rankFD reports 1 instead.
     The ANOVA-type statistic is then ``inf`` or ``nan`` with a ``nan`` p-value,
     as in R.
+
+    If even one Tukey difference has zero estimated variance, its standard
+    error is zero and the joint procedure cannot be standardized. All
+    Tukey test statistics, adjusted p-values and simultaneous limits are
+    then ``nan``. This does not change the separate ANOVA-type test.
     """
 
     effect, hypothesis, ci_method, nan_policy = _validate_options(
@@ -677,6 +682,7 @@ def rankFD(
                 estimates.placements if hypothesis == "H0p" else None,
                 alpha,
                 sci_method,
+                weighted=effect == "weighted",
             )
 
     return RankFDResult(

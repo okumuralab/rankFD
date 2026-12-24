@@ -48,29 +48,44 @@ class MCTPResult:
         return float(np.min(self.pvalues))
 
 
-def _degrees_of_freedom(
+def _contrast_moments(
     contrasts: _Floats,
     n: NDArray[np.int64],
     covariance: _Floats,
     placements: dict[tuple[int, int], _Floats] | None,
-) -> int:
-    """Minimum Satterthwaite df, with rankFD's rounding and lower bound."""
+    weighted: bool,
+) -> tuple[_Floats, _Floats]:
+    """Contrast covariance and group contributions for Satterthwaite df."""
     if placements is None:  # MCTP.H0F: independent group contributions
-        terms = contrasts**2 * np.diag(covariance)
-    else:
-        # MCTP uses unweighted placements here even for weighted effects.
-        k = len(n)
-        terms = np.empty_like(contrasts)
-        for i in range(k):
-            # Column j is the mid-distribution of group j at sample i.
-            y = np.column_stack([placements[i, j] for j in range(k)])
-            y[:, i] = 0
-            influence = y.sum(axis=1)[:, None] * contrasts[:, i] - y @ contrasts.T
-            influence -= influence[:1]
-            terms[:, i] = influence.var(axis=0, ddof=1) / (k * n[i])
-        terms[terms == 0] = 1 / n.sum()  # rankFD:::MCTP convention
-    dfs = terms.sum(axis=1)**2 / (terms**2 / (n - 1)).sum(axis=1)
-    return round(max(4.0, float(dfs.min())))
+        return contrasts @ covariance @ contrasts.T, contrasts**2 * np.diag(covariance)
+
+    # H0p: form each difference *before* taking variances. Subtracting
+    # nearly equal entries of the effect covariance can turn an exactly
+    # constant contrast into a tiny positive variance (or a negative one).
+    k = len(n)
+    weights = n / n.sum()
+    cov = np.zeros((len(contrasts), len(contrasts)))
+    terms = np.empty_like(contrasts)
+    for i in range(k):
+        # Column j is the mid-distribution of group j at sample i.
+        y = np.column_stack([placements[i, j] for j in range(k)])
+        y[:, i] = 0
+        differences = y @ contrasts.T
+        influence = y.sum(axis=1)[:, None] * contrasts[:, i] - differences
+        influence -= influence[:1]
+        # R uses the unweighted contributions for df even for weighted effects.
+        terms[:, i] = influence.var(axis=0, ddof=1) / (k * n[i])
+        if weighted:
+            # Remove constant offsets before weighting the placements.
+            y -= y[:1]
+            differences -= differences[:1]
+            influence = (y @ weights)[:, None] * contrasts[:, i] - weights[i] * differences
+        else:
+            influence /= k
+        influence -= influence.mean(axis=0)
+        cov += (influence.T @ influence) / (n[i] * (n[i] - 1))
+    terms[terms == 0] = 1 / n.sum()  # rankFD:::MCTP convention, for df only
+    return cov, terms
 
 
 def _planar_tail(axes: _Floats, df: int) -> Callable[[float], float]:
@@ -158,6 +173,8 @@ def tukey(
     placements: dict[tuple[int, int], _Floats] | None,
     alpha: float,
     method: SCIMethod,
+    *,
+    weighted: bool = False,
 ) -> MCTPResult:
     """Use the covariance of the estimates, not of sqrt(N) times them."""
     i, j = np.triu_indices(len(n), 1)
@@ -165,7 +182,7 @@ def tukey(
     identity = np.eye(len(n))
     contrasts = identity[j] - identity[i]
     effects = estimates[j] - estimates[i]
-    cov = contrasts @ covariance @ contrasts.T
+    cov, terms = _contrast_moments(contrasts, n, covariance, placements, weighted)
     se = np.sqrt(np.diag(cov))
     intervals = None
     if not np.all(np.isfinite(se) & (se > 0)):
@@ -180,7 +197,8 @@ def tukey(
         )
 
     corr = cov / np.outer(se, se)
-    df = _degrees_of_freedom(contrasts, n, covariance, placements)
+    dfs = terms.sum(axis=1)**2 / (terms**2 / (n - 1)).sum(axis=1)
+    df = round(max(4.0, float(dfs.min())))
     if method == "fisher":
         center = np.arctanh(effects)
         # With just one contrast, rankFD 0.1.1 calls diag() on a scalar

@@ -126,6 +126,9 @@ approximation can be liberal with very small samples.
 - If any contrast has zero estimated variance, the joint test is undefined.
   The estimates and standard errors remain available but the test statistics,
   p-values, critical value, df and any simultaneous limits are NaN.
+  This can happen even if every group has a positive standard error.
+  For `H0p`, the calculation forms differences before estimating their
+  variances, so it does not rely on an absolute standard error cutoff.
 
 The reference distribution is singular for three or more groups. Python
 integrates in its lower-dimensional support: a univariate t tail in one
